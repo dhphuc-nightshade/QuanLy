@@ -1,0 +1,37 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+build/
+dist/
+.venv/
+.uv-cache/
+
+# Local configuration
+.env
+.streamlit/secrets.toml
+
+# Runtime data and logs
+data/*.db
+data/*.db-*
+data/backups/*
+!data/backups/.gitkeep
+logs/
+
+# Private/imported spreadsheets
+samples/private/
+*.xlsx
+*.xls
+!tests/fixtures/*.xlsx
+
+# Editor and OS files
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
