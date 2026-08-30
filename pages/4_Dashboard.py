@@ -138,12 +138,88 @@ def _supplier_bar_chart(data: pd.DataFrame) -> alt.Chart:
     )
 
 
+def _table_height(row_count: int) -> int:
+    header_height = 38
+    row_height = 39
+    border_height = 4
+    return header_height + row_count * row_height + border_height
+
+
+@st.dialog("Nhập file hóa đơn")
+def _render_import_dialog(session_factory) -> None:  # type: ignore[no-untyped-def]
+    from invoice_manager.importers import parse_workbook
+    from invoice_manager.services.import_service import (
+        DuplicateFileImportError,
+        ImportOptions,
+        import_workbook,
+    )
+
+    uploaded_files = st.file_uploader(
+        "Chọn file Excel gốc từ kênh thuế",
+        type=["xlsx"],
+        accept_multiple_files=True,
+        key="dashboard_import_files",
+    )
+    force = st.checkbox("Import lại file đã từng nhập đúng y nguyên", key="dashboard_import_force")
+
+    if not uploaded_files:
+        st.info("Chọn file `.xlsx` để xem trước và nhập dữ liệu.")
+        return
+
+    for index, uploaded_file in enumerate(uploaded_files, start=1):
+        payload = uploaded_file.getvalue()
+        with st.expander(uploaded_file.name, expanded=index == 1):
+            try:
+                preview = parse_workbook(payload, file_name=uploaded_file.name)
+            except Exception as exc:
+                st.error(f"Không đọc được file: {exc}")
+                continue
+
+            columns = st.columns(4)
+            columns[0].metric("Loại", preview.invoice_type.value)
+            columns[1].metric("Sheet", preview.sheet_name)
+            columns[2].metric("Hợp lệ", preview.valid_rows)
+            columns[3].metric("Bị loại", preview.rejected_rows)
+
+            if st.button("Nhập file", key=f"dashboard-import-{index}-{uploaded_file.name}"):
+                try:
+                    result = import_workbook(
+                        payload,
+                        session_factory=session_factory,
+                        file_name=uploaded_file.name,
+                        options=ImportOptions(force_reimport_same_file=force),
+                    )
+                except DuplicateFileImportError as exc:
+                    st.warning(str(exc))
+                    continue
+
+                st.session_state["dashboard_import_message"] = (
+                    "Import xong: "
+                    f"{result.inserted_rows} thêm mới, "
+                    f"{result.updated_rows} cập nhật, "
+                    f"{result.unchanged_rows} không đổi, "
+                    f"{result.rejected_rows} bị loại."
+                )
+                st.rerun()
+
+
 def main() -> None:
     """Render operational and statistical dashboard."""
 
     settings = configure_page("Tổng quan", page_icon="📊")
     database = get_database(settings)
-    st.title("Tổng quan")
+
+    title_column, import_column = st.columns([3, 1])
+    with title_column:
+        st.title("Tổng quan")
+    with import_column:
+        st.write("")
+        st.write("")
+        if st.button("Nhập file", type="primary", use_container_width=True):
+            _render_import_dialog(database.session_factory)
+
+    if import_message := st.session_state.pop("dashboard_import_message", None):
+        st.success(import_message)
 
     with database.session_factory() as session:
         invoices = list(session.scalars(select(Invoice)))
@@ -290,11 +366,19 @@ def main() -> None:
             suppliers_table = suppliers_table.drop(
                 columns=["MST", "Xếp hạng", "Tổng thanh toán hiển thị", "Tổng thanh toán số"]
             )
-            st.dataframe(
+            st.data_editor(
                 suppliers_table,
                 use_container_width=True,
                 hide_index=True,
-                height=410,
+                height=_table_height(len(suppliers_table)),
+                disabled=True,
+                column_config={
+                    "Tên người bán": st.column_config.TextColumn(width="large"),
+                    "Tổng thanh toán": st.column_config.TextColumn(width="medium"),
+                    "Số hóa đơn": st.column_config.NumberColumn(width="small"),
+                    "Tỷ trọng": st.column_config.TextColumn(width="small"),
+                    "Tên hiển thị": None,
+                },
             )
 
     st.caption(f"Database local: {settings.database_path}")
